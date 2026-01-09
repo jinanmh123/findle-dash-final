@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Usage Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg: #0e1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #9da7b3;
+      --accent: #58a6ff;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    h1 {
+      font-size: 1.8rem;
+      margin-bottom: 16px;
+    }
+
+    .container {
+      padding: 24px;
+      max-width: 1600px;
+      margin: auto;
+    }
+
+    .table-wrapper {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+      margin-bottom: 40px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 1200px;
+    }
+
+    thead {
+      background: #1f242c;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+      font-size: 0.9rem;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    tbody tr:hover {
+      background: rgba(88, 166, 255, 0.05);
+    }
+
+    td.name {
+      text-align: left;
+      font-weight: 500;
+    }
+
+    td.feedback {
+      cursor: pointer;
+      color: var(--accent);
+      font-style: italic;
+    }
+
+    td.feedback:hover {
+      text-decoration: underline;
+    }
+
+    /* Modal */
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.6);
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+
+    .modal-content {
+      background: var(--panel);
+      border-radius: 14px;
+      padding: 24px;
+      width: 90%;
+      max-width: 500px;
+      border: 1px solid var(--border);
+      animation: fadeIn 0.2s ease;
+    }
+
+    .modal-content h3 {
+      margin-top: 0;
+      margin-bottom: 12px;
+    }
+
+    .modal-content p {
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .close-btn {
+      margin-top: 20px;
+      padding: 10px 16px;
+      background: var(--accent);
+      color: #000;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    /* Chart section */
+    .chart-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+    }
+
+    canvas {
+      max-height: 420px;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: scale(0.98); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    @media (max-width: 768px) {
+      h1 {
+        font-size: 1.4rem;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+
+  <h1>Usage Records Dashboard</h1>
+
+  <div class="table-wrapper">
+    <table id="dataTable">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>AT M1</th>
+          <th>AT M2</th>
+          <th>AT M3</th>
+          <th>PF M1</th>
+          <th>PF M2</th>
+          <th>PF M3</th>
+          <th>Paid M1</th>
+          <th>Paid M2</th>
+          <th>Paid M3</th>
+          <th>Feedback</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="chart-card">
+    <canvas id="scatterChart"></canvas>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal" id="feedbackModal">
+  <div class="modal-content">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <button class="close-btn" onclick="closeModal()">Close</button>
+  </div>
+</div>
+
+<script>
+  const tableBody = document.querySelector("#dataTable tbody");
+  let users = [];
+  let chartInstance = null;
+
+  // Automatically load CSV on page load
+  window.addEventListener("DOMContentLoaded", () => {
+    loadCSV("data.csv");
+  });
+
+  function loadCSV(path) {
+    fetch(path)
+      .then(response => {
+        if (!response.ok) throw new Error("CSV file not found");
+        return response.text();
+      })
+      .then(csvText => parseCSV(csvText))
+      .catch(err => {
+        console.error(err);
+        alert("Failed to load CSV file.");
+      });
+  }
+
+  function parseCSV(csvText) {
+    const lines = csvText.trim().split("\n");
+    lines.shift(); // remove headers
+
+    users = lines.map(line => {
+      const values = parseCSVLine(line);
+      return {
+        name: values[0],
+        AT: values.slice(1, 4).map(Number),
+        PF: values.slice(4, 7).map(Number),
+        Paid: values.slice(7, 10),
+        feedback: values[10] || ""
+      };
+    });
+
+    renderTable();
+    renderChart();
+  }
+
+  function parseCSVLine(line) {
+    const result = [];
+    let current = "";
+    let insideQuotes = false;
+
+    for (let char of line) {
+      if (char === '"') {
+        insideQuotes = !insideQuotes;
+      } else if (char === "," && !insideQuotes) {
+        result.push(current);
+        current = "";
+      } else {
+        current += char;
+      }
+    }
+    result.push(current);
+    return result;
+  }
+
+  function renderTable() {
+    tableBody.innerHTML = "";
+
+    users.forEach((user, index) => {
+      const row = document.createElement("tr");
+
+      row.innerHTML = `
+        <td class="name">${user.name}</td>
+        ${user.AT.map(v => `<td>${v}</td>`).join("")}
+        ${user.PF.map(v => `<td>${v}</td>`).join("")}
+        ${user.Paid.map(v => `<td>${v}</td>`).join("")}
+        <td class="feedback" onclick="openModal(${index})">
+          ${user.feedback ? "View" : "—"}
+        </td>
+      `;
+
+      tableBody.appendChild(row);
+    });
+  }
+
+  function openModal(index) {
+    document.getElementById("modalTitle").textContent = users[index].name;
+    document.getElementById("modalText").textContent =
+      users[index].feedback || "No feedback provided.";
+    document.getElementById("feedbackModal").style.display = "flex";
+  }
+
+  function closeModal() {
+    document.getElementById("feedbackModal").style.display = "none";
+  }
+
+    function renderChart() {
+    const scatterData = users.map(user => ({
+        x: average(user.AT),
+        y: average(user.PF),
+        name: user.name
+    }));
+
+    if (chartInstance) chartInstance.destroy();
+
+    chartInstance = new Chart(document.getElementById("scatterChart"), {
+        type: "scatter",
+        data: {
+        datasets: [{
+            label: "Users",
+            data: scatterData,
+            backgroundColor: "#58a6ff",
+            pointRadius: 6,
+            hoverRadius: 8
+        }]
+        },
+        options: {
+        responsive: true,
+        plugins: {
+            tooltip: {
+            callbacks: {
+                label: function(context) {
+                const point = context.raw;
+                return [
+                    `Name: ${point.name}`,
+                    `Avg AT: ${point.x.toFixed(1)} hrs`,
+                    `Avg PF: ${point.y.toFixed(1)} uses`
+                ];
+                }
+            }
+            },
+            legend: {
+            labels: { color: "#e6edf3" }
+            }
+        },
+        scales: {
+            x: {
+            title: {
+                display: true,
+                text: "X - Average Anti-theft Usage per month (in hours)",
+                color: "#e6edf3"
+            },
+            ticks: { color: "#9da7b3" },
+            grid: { color: "#30363d" }
+            },
+            y: {
+            title: {
+                display: true,
+                text: "Y - Average Precision Findings Usage per month (how many times used)",
+                color: "#e6edf3"
+            },
+            ticks: { color: "#9da7b3" },
+            grid: { color: "#30363d" }
+            }
+        }
+        }
+    });
+    }
+
+
+  function average(arr) {
+    return arr.reduce((a, b) => a + b, 0) / arr.length;
+  }
+</script>
+
+
+
+</body>
+</html>
